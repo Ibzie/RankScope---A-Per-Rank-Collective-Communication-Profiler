@@ -19,15 +19,18 @@ Verify:
 ```bash
 uv run labs/00_hello_gpu.py      # Step 0 — device truth + measured baseline
 uv run labs/01_stream_truth.py   # Step 1 — what each timestamp really measures
+uv run labs/02_ring_allreduce.py # Step 2 — hand-written ring all-reduce (needs CUDA toolkit)
 ```
 
 Step 1's findings, and the record format they imply, are in
-[docs/notes-timestamps.md](docs/notes-timestamps.md).
+[docs/notes-timestamps.md](docs/notes-timestamps.md); Step 2's are in
+[docs/notes-ring.md](docs/notes-ring.md).
 
 ## Layout
 
 ```
 src/rankscope/      the library (grows from Step 3 onward)
+src/rankscope/kernels/ring.cu   hand-written ring all-reduce kernels
 labs/               standalone experiments, one question each
 docs/               design notes, archived design doc, measurement notes
 ```

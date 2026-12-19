@@ -6,6 +6,7 @@ requires-python = ">=3.12,<3.13"
 dependencies = [
     "torch==2.14.1",
     "numpy>=2",
+    "ninja>=1.11",
 ]
 
 [build-system]

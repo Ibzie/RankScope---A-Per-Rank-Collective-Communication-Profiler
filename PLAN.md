@@ -113,7 +113,7 @@ because they determine the architecture.
 | 0 | Env, GPU ground truth, two-ranks-one-GPU spike | desktop only | **done** |
 | 0.5 | Two-node bring-up ladder | cable + adapter | **paused** — adapter never reports carrier (see §8) |
 | 1 | What is a timestamp (stream truth lab) | desktop only | **done** |
-| 2 | Ring all-reduce, hand-written in CUDA | desktop only | todo |
+| 2 | Ring all-reduce, hand-written in CUDA | desktop only | **done** |
 | 3 | Profiler core + synthetic multi-rank replay | desktop only | todo |
 | 4 | Two-node NCCL, straggler hunt, clock offsets | both nodes | todo |
 
@@ -281,6 +281,37 @@ You cannot profile an algorithm you cannot implement.
 *Done when:* the ring output matches `torch.sum` and the exploit/inefficiency
 crossover is measured, not asserted.
 
+**Done 2026-12-19.** Findings in [`docs/notes-ring.md`](docs/notes-ring.md);
+kernels in `src/rankscope/kernels/ring.cu`, driver in
+`labs/02_ring_allreduce.py`. All three implementations reproduce the exact sum
+(N = 4 logical ranks, 1 MiB per rank, integer-valued inputs).
+
+| per-rank S | sliced, 24 launches | coop, 1 launch | direct, 1 launch |
+|---|---|---|---|
+| 64 KiB | 0.155 ms | 0.015 ms | 0.010 ms |
+| 1 MiB | 0.155 ms | 0.025 ms | 0.012 ms |
+| 16 MiB | 0.935 ms | 0.950 ms | 0.550 ms |
+
+- Launch structure costs **~6 µs per extra launch** (64 KiB: 140 µs over 23
+  launches). Sliced is flat at 0.155 ms from 64 KiB to 4 MiB — its 24 launches
+  are the whole cost at those sizes. The cooperative ring is the NCCL
+  persistent-kernel idea in one file: same schedule, blocks = ranks,
+  `grid.sync()` = the network.
+- Cooperative launch needs full occupancy: at 64 blocks (16 slices × 4 ranks) it
+  was 5× slower than at 144 blocks (36 slices). Grid size is not a detail.
+- **Clock warm-up matters.** The first benchmark run started at 210 MHz and was
+  3× slower than every later run at 2550 MHz. The lab now warms the GPU for
+  1.5 s before timing. Any benchmark number taken on a cold GPU is fiction.
+- Ring bytes on the wire per rank = `2(N−1)/N · S`; gather-to-root puts
+  `2(N−1)·S` through the root. The ring's win is **balance** — the total is the
+  same.
+- On one GPU the ring touches **more memory** than `direct` (`5(N−1)S` vs `2NS`
+  for N=4), which is why `direct` wins locally. A ring is a *network*
+  optimization; single-GPU timing cannot tell you which algorithm NCCL should
+  pick.
+- Kernels are grid-stride `float` loops. `float4` vectorisation was left out —
+  it would move the bandwidth numbers, not the conclusion.
+
 ### Step 3 — Profiler core
 
 - Event pool (preallocated, reused) → `BufferedSink` (deque + background
@@ -320,6 +351,8 @@ summary names it.
 | 2026-11-24 | Single-GPU multi-rank is a functional harness only | Real NCCL and correct, but 4.6 ms fixed cost per collective via P2P/CUMEM; never quote its absolute latencies |
 | 2026-11-24 | No `world_size=1` baseline | PyTorch elides it, so the numbers are Python overhead, not NCCL |
 | 2026-11-24 | Every collective-timing lab times a *batch* | Per-op timing forces a stream drain per iteration, which measures our synchronisation instead of NCCL |
+| 2026-12-19 | Ring all-reduce written three ways: per-hop, cooperative, direct | Per-hop is readable; cooperative is NCCL's persistent-kernel shape; direct is the single-GPU upper bound and shows where ring is *not* the right answer |
+| 2026-12-19 | Kernels compiled with `torch.utils.cpp_extension.load`, `CUDA_HOME` auto-detected at `/opt/cuda` | Arch keeps the toolkit off `PATH`; the loader should not require an env var from the caller |
 
 ## 7. Glossary
 
