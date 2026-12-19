@@ -5,7 +5,7 @@ Live document. The original (uncorrected) design document is archived at
 [`docs/nccl-profiler-design-doc.md`](docs/nccl-profiler-design-doc.md); this file
 supersedes it.
 
-Last updated: 2026-11-24 · Status: Step 0
+Last updated: 2026-12-19 · Status: Step 1 done; Step 0.5 paused (adapter)
 
 ---
 
@@ -111,8 +111,8 @@ because they determine the architecture.
 | Step | Content | Needs hardware | Status |
 |---|---|---|---|
 | 0 | Env, GPU ground truth, two-ranks-one-GPU spike | desktop only | **done** |
-| 0.5 | Two-node bring-up ladder | cable + adapter | blocked, **not on the critical path** |
-| 1 | What is a timestamp (stream truth lab) | desktop only | todo |
+| 0.5 | Two-node bring-up ladder | cable + adapter | **paused** — adapter never reports carrier (see §8) |
+| 1 | What is a timestamp (stream truth lab) | desktop only | **done** |
 | 2 | Ring all-reduce, hand-written in CUDA | desktop only | todo |
 | 3 | Profiler core + synthetic multi-rank replay | desktop only | todo |
 | 4 | Two-node NCCL, straggler hunt, clock offsets | both nodes | todo |
@@ -241,6 +241,23 @@ specification for the record format.
 *Done when:* each experiment's number is explained in the note, and we can state
 in one sentence what `t_enqueue`, `t_start` and `t_end` each measure.
 
+**Done 2026-12-19.** Results and the consequences for the record format are in
+[`docs/notes-timestamps.md`](docs/notes-timestamps.md). The headline numbers:
+
+| | |
+|---|---|
+| host call returns vs event elapsed, 20 ms kernel | 6.6 µs vs 19.944 ms (~3,000×) |
+| event-pair floor, back-to-back on an idle stream | 6.1 µs |
+| 8 × 5 ms kernels: host enqueue vs GPU execution | 37.5 µs vs 39.9 ms (~1,000×) |
+| 1 MiB copy on time vs after a 20 ms preload | duration 13 µs vs 7 µs; arrival 0.005 ms vs 19.956 ms |
+| `event.record()` / `event.query()` host cost | 5.7 µs / 0.22 µs |
+
+The record gets four timestamps, not two: `t_enqueue_host_ns`,
+`gpu_duration_ns`, `t_end_obs_host_ns`, and
+`t_start_host_ns = t_end_obs_host_ns − gpu_duration_ns`. Two `record()` calls
+cost ~11 µs of host time per collective, against the ~31 µs the Python call
+itself costs (Step 0).
+
 ### Step 2 — Ring all-reduce, hand-written
 
 You cannot profile an algorithm you cannot implement.
@@ -330,6 +347,14 @@ summary names it.
 
 ## 8. Risks and open questions
 
+- **The two-node link is paused (2026-12-19).** The USB adapter purchased
+  (`0fe6:9900`, CoreChips "USB 10/100 LAN") enumerates and binds `cdc_ether`,
+  but never reports carrier. The laptop's `eno1` sees `LOWER_UP` so the PHY is
+  almost certainly fine; the driver only learns link state from a
+  `NETWORK_CONNECTION` notification and none arrives. Toggling the interface,
+  replugging the cable, and forcing `/sys/class/net/<if>/carrier` did not fix
+  it. Next route: an adapter with a known-good in-kernel driver (Realtek
+  `r8152`/`r8153` or ASIX `ax88179_178a`). Nothing in Steps 2–3 depends on it.
 - **Adapter quality.** Cheap USB NICs sometimes log `rx/tx timeout` and reset.
   A link flap looks exactly like jitter in our data. Mitigation: rung 0 and 0b,
   and treat resets as a known artifact in the notes rather than a finding.
@@ -338,8 +363,6 @@ summary names it.
 - **Clock skew across the two hosts** is real, not theoretical. NTP on a LAN is
   ~1–5 ms, which is the same order as the signal. Needs the ping-based offset
   estimator in Step 4 before any cross-node skew number is trusted.
-- **Laptop port speed unknown** — decides topology A (adapter on desktop) vs
-  B (adapter on laptop). Does not block anything.
 - **`rxe` is software RDMA**, so CPU cost is real and single-queue. Fine at
   1 GbE; it would not be fine at 100 GbE.
 - **Two measurement environments that must never be mixed.** The single-GPU

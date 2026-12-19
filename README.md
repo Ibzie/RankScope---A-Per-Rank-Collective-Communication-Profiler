@@ -17,13 +17,17 @@ uv sync            # creates .venv with Python 3.12 + torch 2.14.1+cu130
 Verify:
 
 ```bash
-uv run labs/00_hello_gpu.py
+uv run labs/00_hello_gpu.py      # Step 0 — device truth + measured baseline
+uv run labs/01_stream_truth.py   # Step 1 — what each timestamp really measures
 ```
+
+Step 1's findings, and the record format they imply, are in
+[docs/notes-timestamps.md](docs/notes-timestamps.md).
 
 ## Layout
 
 ```
-src/rankscope/      the library (grows from Step 1 onward)
+src/rankscope/      the library (grows from Step 3 onward)
 labs/               standalone experiments, one question each
 docs/               design notes, archived design doc, measurement notes
 ```
@@ -45,4 +49,5 @@ See PLAN.md §5 (Step 0 findings).
 Everything up to the two-node link runs on a single GPU. Real multi-rank
 collectives over a network need a second machine, because NCCL's `NET` transport
 requires ibverbs (InfiniBand or RoCE) and has no TCP data path. See PLAN.md §2
-and §5 (Step 0.5).
+and §5 (Step 0.5). The two-node link is currently paused — the USB adapter we
+bought never reports carrier (see PLAN.md §8).
